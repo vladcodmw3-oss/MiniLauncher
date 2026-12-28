@@ -6,7 +6,7 @@ import android.content.SharedPreferences
 import android.os.Bundle
 import android.view.GestureDetector
 import android.view.MotionEvent
-import android.view.ViewFlipper
+import android.widget.ViewFlipper
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlin.math.abs
@@ -24,9 +24,10 @@ class MainActivity : Activity() {
     // Вертикальные жесты он игнорирует - скролл внутри стола не мешает.
     private val flipperDetector by lazy {
         GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onFling(e1: MotionEvent, e2: MotionEvent, vx: Float, vy: Float): Boolean {
-                val dx = e2.x - e1.x
-                val dy = e2.y - e1.y
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+                val start = e1 ?: return false
+                val dx = e2.x - start.x
+                val dy = e2.y - start.y
                 if (abs(dx) < 120 || abs(dx) <= abs(dy)) return false
                 if (dx < 0) flipper.showNext() else flipper.showPrevious()
                 return true

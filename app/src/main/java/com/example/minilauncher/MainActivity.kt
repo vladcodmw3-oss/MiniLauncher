@@ -45,7 +45,7 @@ class MainActivity : Activity() {
             AppAdapter(prefs, 1) { move(it) }
         )
         grids = arrayOf(buildGrid(), buildGrid())
-        for (g in grids) flipper.addView(g)
+        grids.forEachIndexed { index, g -> g.adapter = pages[index]; flipper.addView(g) }
         setContentView(flipper)
     }
 

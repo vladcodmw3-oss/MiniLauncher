@@ -50,6 +50,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildGrid(): RecyclerView = RecyclerView(this).apply {
+        layoutManager = GridLayoutManager(context, 5)
         setBackgroundColor(0xFF000000.toInt())
         setHasFixedSize(true)
         itemAnimator = null

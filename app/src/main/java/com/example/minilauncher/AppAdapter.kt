@@ -29,6 +29,7 @@ class AppAdapter(
     private var apps: List<AppEntry> = emptyList()
     private val monoCache = HashMap<String, Drawable>()
     private val colorCache = HashMap<String, Drawable>()
+    private val monoFailed = HashSet<String>()
 
     fun submit(list: List<AppEntry>) {
         apps = list
@@ -54,12 +55,7 @@ class AppAdapter(
         tv.text = app.label
         tv.setCompoundDrawablesWithIntrinsicBounds(null, iconFor(app, tv.context), null, null)
 
-        tv.setOnClickListener {
-            it.context.startActivity(Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_LAUNCHER)
-                .setClassName(app.pkg, app.info.name)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
+        tv.setOnClickListener { launch(app, it.context) }
 
         tv.setOnLongClickListener {
             showMenu(it, app)
@@ -71,23 +67,43 @@ class AppAdapter(
 
     class Holder(val view: View) : RecyclerView.ViewHolder(view)
 
+    // ---------- запуск ----------
+
+    // Запускаем через getLaunchIntentForPackage: система сама выбирает
+    // правильную точку входа пакета. Прежний способ по имени класса
+    // из app.info брал устаревшее/чужое активити — отсюда «открывается не то».
+    private fun launch(app: AppEntry, ctx: Context) {
+        val pm = ctx.packageManager
+        val intent = pm.getLaunchIntentForPackage(app.pkg)
+            ?: Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName(app.pkg, app.info.name)
+        intent.addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        ctx.startActivity(intent)
+    }
+
     // ---------- иконки ----------
 
+    // Кэш проверяется ДО loadIcon: раньше иконка перезагружалась из системы
+    // при каждой привязке ячейки — на этом и захлёбывался скролл.
     private fun iconFor(app: AppEntry, ctx: Context): Drawable {
-        val colored = app.info.loadIcon(ctx.packageManager)
-        return if (prefs.getBoolean("mono", true)) {
-            monoCache[app.pkg]
-                ?: toMono(colored, ctx, Color.WHITE)?.also { monoCache[app.pkg] = it }
-                ?: colored.also { colorCache[app.pkg] = it }
-        } else {
-            colorCache.getOrPut(app.pkg) { colored }
+        if (prefs.getBoolean("mono", true)) {
+            monoCache[app.pkg]?.let { return it }
+            val colored = colorCache[app.pkg]
+                ?: app.info.loadIcon(ctx.packageManager).also { colorCache[app.pkg] = it }
+            if (app.pkg in monoFailed) return colored
+            return toMono(colored, ctx, Color.WHITE)
+                ?.also { monoCache[app.pkg] = it }
+                ?: colored.also { monoFailed.add(app.pkg) }
         }
+        return colorCache.getOrPut(app.pkg) { app.info.loadIcon(ctx.packageManager) }
     }
 
     // Монохром: силуэт реальной иконки, залитый одним цветом.
     // Адаптивные иконки берутся по слою foreground (логотип), а не по всей подложке.
-    // Силуэт нормализуется: всегда 78% ячейки, выровнен по центру.
-    // Если силуэт построить не удалось - возвращается null и используется цветная иконка.
+    // Полноформатные иконки (цвет заливает весь квадрат) силуэт не дают —
+    // получается пустой белый квадрат. Такие отдаём цветными.
     private fun toMono(src: Drawable, ctx: Context, color: Int): Drawable? {
         val size = (56 * ctx.resources.displayMetrics.density).toInt().coerceAtLeast(96)
 
@@ -102,13 +118,22 @@ class AppAdapter(
         val alpha = bmp.extractAlpha()
         val box = boundingBox(alpha) ?: return null
 
-        val cropped = Bitmap.createBitmap(
-            alpha, box.left, box.top, box.width(), box.height())
+        // Если непрозрачные пиксели занимают больше 90% силуэта —
+        // это сплошная плашка, а не логотип. Монохром для неё бесполезен.
+        val bw = box.width()
+        val bh = box.height()
+        val px = IntArray(bw * bh)
+        alpha.getPixels(px, 0, bw, box.left, box.top, bw, bh)
+        var filled = 0
+        for (p in px) if (p != 0) filled++
+        if (filled * 10 >= bw * bh * 9) return null
+
+        val cropped = Bitmap.createBitmap(alpha, box.left, box.top, bw, bh)
 
         val target = (size * 0.78f).toInt()
-        val scale = target.toFloat() / maxOf(box.width(), box.height())
-        val w = (box.width() * scale).toInt().coerceAtLeast(1)
-        val h = (box.height() * scale).toInt().coerceAtLeast(1)
+        val scale = target.toFloat() / maxOf(bw, bh)
+        val w = (bw * scale).toInt().coerceAtLeast(1)
+        val h = (bh * scale).toInt().coerceAtLeast(1)
         val scaled = Bitmap.createScaledBitmap(cropped, w, h, true)
 
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)

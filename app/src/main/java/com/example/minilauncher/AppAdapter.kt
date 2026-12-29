@@ -41,7 +41,8 @@ class AppAdapter(
             layoutParams = RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 (118 * parent.resources.displayMetrics.density).toInt())
-            gravity = Gravity.CENTER or Gravity.BOTTOM
+            gravity = Gravity.CENTER
+            compoundDrawablePadding = (6 * parent.resources.displayMetrics.density).toInt()
             setPadding(4, 8, 4, 12)
             textSize = 12f
             setLines(1)
@@ -69,9 +70,6 @@ class AppAdapter(
 
     // ---------- запуск ----------
 
-    // Запускаем через getLaunchIntentForPackage: система сама выбирает
-    // правильную точку входа пакета. Прежний способ по имени класса
-    // из app.info брал устаревшее/чужое активити — отсюда «открывается не то».
     private fun launch(app: AppEntry, ctx: Context) {
         val pm = ctx.packageManager
         val intent = pm.getLaunchIntentForPackage(app.pkg)
@@ -85,10 +83,9 @@ class AppAdapter(
 
     // ---------- иконки ----------
 
-    // Кэш проверяется ДО loadIcon: раньше иконка перезагружалась из системы
-    // при каждой привязке ячейки — на этом и захлёбывался скролл.
+    // Ключ "mono2": старое значение настройки сброшено, монохром снова включён.
     private fun iconFor(app: AppEntry, ctx: Context): Drawable {
-        if (prefs.getBoolean("mono", true)) {
+        if (prefs.getBoolean("mono2", true)) {
             monoCache[app.pkg]?.let { return it }
             val colored = colorCache[app.pkg]
                 ?: app.info.loadIcon(ctx.packageManager).also { colorCache[app.pkg] = it }
@@ -100,10 +97,6 @@ class AppAdapter(
         return colorCache.getOrPut(app.pkg) { app.info.loadIcon(ctx.packageManager) }
     }
 
-    // Монохром: силуэт реальной иконки, залитый одним цветом.
-    // Адаптивные иконки берутся по слою foreground (логотип), а не по всей подложке.
-    // Полноформатные иконки (цвет заливает весь квадрат) силуэт не дают —
-    // получается пустой белый квадрат. Такие отдаём цветными.
     private fun toMono(src: Drawable, ctx: Context, color: Int): Drawable? {
         val size = (56 * ctx.resources.displayMetrics.density).toInt().coerceAtLeast(96)
 
@@ -118,8 +111,6 @@ class AppAdapter(
         val alpha = bmp.extractAlpha()
         val box = boundingBox(alpha) ?: return null
 
-        // Если непрозрачные пиксели занимают больше 90% силуэта —
-        // это сплошная плашка, а не логотип. Монохром для неё бесполезен.
         val bw = box.width()
         val bh = box.height()
         val px = IntArray(bw * bh)

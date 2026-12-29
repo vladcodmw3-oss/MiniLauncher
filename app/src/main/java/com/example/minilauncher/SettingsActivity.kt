@@ -5,7 +5,6 @@ import android.os.Bundle
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.SeekBar
-import android.widget.Switch
 import android.widget.TextView
 
 class SettingsActivity : Activity() {
@@ -40,15 +39,22 @@ class SettingsActivity : Activity() {
         })
 
         root.addView(TextView(this).apply {
-            text = "Монохромные иконки"
+            text = "Ярлыки"
             textSize = 16f
             setPadding(0, 24, 0, 8)
         })
 
-        root.addView(Switch(this).apply {
-            isChecked = p.getBoolean("mono2", true)
-            setOnCheckedChangeListener { _, v -> p.edit().putBoolean("mono2", v).apply() }
-        })
+        val monoBtn = Button(this)
+        fun refreshMonoBtn() {
+            monoBtn.text = "Монохромные ярлыки: " +
+                if (p.getBoolean("mono2", true)) "ВКЛ" else "ВЫКЛ"
+        }
+        refreshMonoBtn()
+        monoBtn.setOnClickListener {
+            p.edit().putBoolean("mono2", !p.getBoolean("mono2", true)).apply()
+            refreshMonoBtn()
+        }
+        root.addView(monoBtn)
 
         root.addView(Button(this).apply {
             text = "Показать все скрытые приложения"

@@ -3,6 +3,7 @@ package com.example.minilauncher
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -30,6 +31,7 @@ class AppAdapter(
     private val monoCache = HashMap<String, Drawable>()
     private val colorCache = HashMap<String, Drawable>()
     private val monoFailed = HashSet<String>()
+    private val fgCache = HashMap<String, Drawable>()
 
     fun submit(list: List<AppEntry>) {
         apps = list
@@ -83,31 +85,48 @@ class AppAdapter(
 
     // ---------- иконки ----------
 
-    // Ключ "mono2": старое значение настройки сброшено, монохром снова включён.
     private fun iconFor(app: AppEntry, ctx: Context): Drawable {
         if (prefs.getBoolean("mono2", true)) {
             monoCache[app.pkg]?.let { return it }
             val colored = colorCache[app.pkg]
                 ?: app.info.loadIcon(ctx.packageManager).also { colorCache[app.pkg] = it }
             if (app.pkg in monoFailed) return colored
-            return toMono(colored, ctx, Color.WHITE)
+            // Пробуем настоящий слой логотипа из ресурсов приложения;
+            // на MIUI loadIcon отдаёт слитую иконку, у которой силуэт - сплошная плашка.
+            val src = fgCache[app.pkg]
+                ?: rawForeground(app.pkg, ctx).also { if (it != null) fgCache[app.pkg] = it }
+            return toMono(src ?: colored, ctx, Color.WHITE)
                 ?.also { monoCache[app.pkg] = it }
                 ?: colored.also { monoFailed.add(app.pkg) }
         }
         return colorCache.getOrPut(app.pkg) { app.info.loadIcon(ctx.packageManager) }
     }
 
+    // Читаем XML адаптивной иконки прямо из APK приложения и возвращаем
+    // слой foreground (логотип) - без MIUI-обёрток и без подложки.
+    private fun rawForeground(pkg: String, ctx: Context): Drawable? = try {
+        val pm = ctx.packageManager
+        val ai = pm.getApplicationInfo(pkg, 0)
+        val res = pm.getResourcesForApplication(ai)
+        if (ai.icon == 0) null
+        else {
+            val parser = res.getXml(ai.icon)
+            val d = Drawable.createFromXml(res, parser)
+            (d as? AdaptiveIconDrawable)?.foreground
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    // Монохром: силуэт логотипа, залитый одним цветом.
+    // Если силуэт занимает больше 90% площади - это сплошная плашка
+    // (у приложения нет адаптивной иконки): отдаём цветную иконку.
     private fun toMono(src: Drawable, ctx: Context, color: Int): Drawable? {
         val size = (56 * ctx.resources.displayMetrics.density).toInt().coerceAtLeast(96)
 
-        val source: Drawable = when (src) {
-            is AdaptiveIconDrawable -> src.foreground ?: return null
-            else -> src
-        }
-
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        source.setBounds(0, 0, size, size)
-        source.draw(Canvas(bmp))
+        src.setBounds(0, 0, size, size)
+        src.draw(Canvas(bmp))
         val alpha = bmp.extractAlpha()
         val box = boundingBox(alpha) ?: return null
 

@@ -46,8 +46,8 @@ class SettingsActivity : Activity() {
         })
 
         root.addView(Switch(this).apply {
-            isChecked = p.getBoolean("mono", true)
-            setOnCheckedChangeListener { _, v -> p.edit().putBoolean("mono", v).apply() }
+            isChecked = p.getBoolean("mono2", true)
+            setOnCheckedChangeListener { _, v -> p.edit().putBoolean("mono2", v).apply() }
         })
 
         root.addView(Button(this).apply {
